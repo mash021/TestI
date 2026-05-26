@@ -20,6 +20,13 @@ from datetime import datetime, timezone
 from pathlib import Path
 from typing import Iterable
 
+from tenacity import (
+    retry,
+    retry_if_exception_type,
+    stop_after_attempt,
+    wait_exponential,
+)
+
 from app.core.config import get_settings
 from app.schemas.datasets import BlobItem
 
@@ -57,24 +64,45 @@ class _MockBlobClient:
 
 
 class _AzureBlobClient:
-    def __init__(self, connection_string: str, container: str) -> None:
-        from azure.storage.blob import BlobServiceClient  # imported lazily
+    def __init__(self, connection_string: str, container: str, *, max_retries: int = 3) -> None:
+        from azure.core.exceptions import HttpResponseError, ServiceRequestError
+        from azure.storage.blob import BlobServiceClient
 
         self._service = BlobServiceClient.from_connection_string(connection_string)
         self._container_name = container
         self._container = self._service.get_container_client(container)
+        self._max_retries = max_retries
+        self._retryable: tuple[type[Exception], ...] = (HttpResponseError, ServiceRequestError)
+
+    def _retry(self):
+        return retry(
+            reraise=True,
+            stop=stop_after_attempt(self._max_retries),
+            wait=wait_exponential(multiplier=0.5, max=8),
+            retry=retry_if_exception_type(self._retryable),
+            before_sleep=lambda rs: logger.warning(
+                "Azure call failed (attempt %s), retrying: %s",
+                rs.attempt_number,
+                rs.outcome.exception(),
+            ),
+        )
 
     def list_blobs(self) -> Iterable[BlobItem]:
-        for b in self._container.list_blobs():
-            yield BlobItem(
-                name=b.name,
-                size=b.size,
-                last_modified=b.last_modified,
-            )
+        @self._retry()
+        def _list():
+            return list(self._container.list_blobs())
+
+        for b in _list():
+            yield BlobItem(name=b.name, size=b.size, last_modified=b.last_modified)
 
     def download(self, blob_name: str) -> BlobPayload:
         client = self._container.get_blob_client(blob_name)
-        data = client.download_blob().readall()
+
+        @self._retry()
+        def _download() -> bytes:
+            return client.download_blob().readall()
+
+        data = _download()
         rows = _parse_bytes(blob_name, data)
         return BlobPayload(name=blob_name, rows=rows, uri=client.url)
 
@@ -100,7 +128,9 @@ def get_blob_client():
     if settings.use_azure_blob and settings.azure_storage_connection_string:
         logger.info("Using real Azure Blob Storage (container=%s)", settings.azure_blob_container)
         return _AzureBlobClient(
-            settings.azure_storage_connection_string, settings.azure_blob_container
+            settings.azure_storage_connection_string,
+            settings.azure_blob_container,
+            max_retries=settings.azure_max_retries,
         )
     logger.info("Using mock Blob Storage at %s", settings.mock_datasets_dir)
     return _MockBlobClient(settings.mock_datasets_dir)

@@ -2,12 +2,19 @@ from fastapi import APIRouter, Depends, HTTPException, status
 
 from app.core.config import get_settings
 from app.core.deps import current_user, get_db
-from app.core.security import create_access_token, verify_password
+from app.core.rate_limit import limit_dependency, login_limiter
+from app.core.security import (
+    create_access_token,
+    create_refresh_token,
+    decode_token,
+    verify_password,
+)
 from app.db.database import Database
 from app.schemas.auth import (
     AzureCallbackRequest,
     AzureLoginUrl,
     LoginRequest,
+    RefreshRequest,
     TokenResponse,
     UserOut,
 )
@@ -16,7 +23,20 @@ from app.services import azure_ad
 router = APIRouter(prefix="/auth", tags=["auth"])
 
 
-@router.post("/login", response_model=TokenResponse)
+def _token_response(user_id: str, email: str | None = None) -> TokenResponse:
+    settings = get_settings()
+    return TokenResponse(
+        access_token=create_access_token(user_id, {"email": email} if email else None),
+        refresh_token=create_refresh_token(user_id),
+        expires_in=settings.jwt_access_expire_minutes * 60,
+    )
+
+
+@router.post(
+    "/login",
+    response_model=TokenResponse,
+    dependencies=[Depends(limit_dependency(login_limiter, scope="login"))],
+)
 async def login(body: LoginRequest, db: Database = Depends(get_db)) -> TokenResponse:
     user = await db.fetch_one(
         """
@@ -30,8 +50,24 @@ async def login(body: LoginRequest, db: Database = Depends(get_db)) -> TokenResp
         raise HTTPException(status.HTTP_401_UNAUTHORIZED, "Invalid credentials")
     if not verify_password(body.password, user["hashed_password"]):
         raise HTTPException(status.HTTP_401_UNAUTHORIZED, "Invalid credentials")
-    token = create_access_token(str(user["id"]), {"email": user["email"]})
-    return TokenResponse(access_token=token)
+    return _token_response(str(user["id"]), user["email"])
+
+
+@router.post("/refresh", response_model=TokenResponse)
+async def refresh(body: RefreshRequest, db: Database = Depends(get_db)) -> TokenResponse:
+    try:
+        payload = decode_token(body.refresh_token, expected_type="refresh")
+    except ValueError as exc:
+        raise HTTPException(status.HTTP_401_UNAUTHORIZED, str(exc)) from exc
+    user_id = payload.get("sub")
+    if not user_id:
+        raise HTTPException(status.HTTP_401_UNAUTHORIZED, "Invalid token payload")
+    user = await db.fetch_one(
+        "SELECT id, email FROM users WHERE id = $1::uuid AND is_active", user_id
+    )
+    if not user:
+        raise HTTPException(status.HTTP_401_UNAUTHORIZED, "User not found")
+    return _token_response(str(user["id"]), user["email"])
 
 
 @router.get("/me", response_model=UserOut)
@@ -52,7 +88,11 @@ async def azure_login_url() -> AzureLoginUrl:
     return AzureLoginUrl(login_url=azure_ad.build_login_url())
 
 
-@router.post("/azure/callback", response_model=TokenResponse)
+@router.post(
+    "/azure/callback",
+    response_model=TokenResponse,
+    dependencies=[Depends(limit_dependency(login_limiter, scope="azure"))],
+)
 async def azure_callback(
     body: AzureCallbackRequest, db: Database = Depends(get_db)
 ) -> TokenResponse:
@@ -77,5 +117,4 @@ async def azure_callback(
         az.name,
         az.oid,
     )
-    token = create_access_token(str(user["id"]), {"email": user["email"]})
-    return TokenResponse(access_token=token)
+    return _token_response(str(user["id"]), user["email"])

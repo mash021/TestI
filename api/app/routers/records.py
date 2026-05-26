@@ -2,9 +2,10 @@
 
 from __future__ import annotations
 
+import asyncio
 import json
 
-from fastapi import APIRouter, Depends, HTTPException, Query, status
+from fastapi import APIRouter, Depends, HTTPException, Query, Response, status
 
 from app.core.deps import current_user, get_db
 from app.db.database import Database
@@ -50,6 +51,13 @@ async def list_records(
     db: Database = Depends(get_db),
     _: dict = Depends(current_user),
 ) -> PaginatedRecords:
+    """Paginated record listing.
+
+    Filtered counts (`search` set) still need ``count(*)`` because we cannot
+    use the cached row count. The unfiltered total falls back to the
+    ``record_count`` column on ``datasets`` which is updated transactionally
+    on inserts / deletes — O(1) instead of O(n).
+    """
     await _ensure_dataset(db, dataset_id)
     offset = (page - 1) * page_size
 
@@ -59,22 +67,31 @@ async def list_records(
         where += " AND payload::text ILIKE $2"
         params.append(f"%{search}%")
 
-    total = await db.fetch_val(f"SELECT count(*) FROM records {where}", *params)
-
     limit_param_idx = len(params) + 1
     offset_param_idx = len(params) + 2
-    rows = await db.fetch_all(
-        f"""
+    select_sql = f"""
         SELECT id, dataset_id, external_id, payload, notes, created_at, updated_at
         FROM records
         {where}
-        ORDER BY created_at DESC
+        ORDER BY created_at DESC, id DESC
         LIMIT ${limit_param_idx} OFFSET ${offset_param_idx}
-        """,
-        *params,
-        page_size,
-        offset,
-    )
+    """
+
+    # Total count and page data run in parallel: with two distinct connections
+    # from the pool the slower of the two determines latency, not their sum.
+    if search:
+        rows, total = await asyncio.gather(
+            db.fetch_all(select_sql, *params, page_size, offset),
+            db.fetch_val(f"SELECT count(*) FROM records {where}", *params),
+        )
+    else:
+        rows, total = await asyncio.gather(
+            db.fetch_all(select_sql, *params, page_size, offset),
+            db.fetch_val(
+                "SELECT record_count FROM datasets WHERE id = $1::uuid", dataset_id
+            ),
+        )
+
     return PaginatedRecords(
         items=[_row_to_record(r) for r in rows],
         total=int(total or 0),
@@ -174,13 +191,13 @@ async def update_record(
     return _row_to_record(row)
 
 
-@router.delete("/{record_id}", status_code=status.HTTP_204_NO_CONTENT)
+@router.delete("/{record_id}", status_code=status.HTTP_204_NO_CONTENT, response_class=Response)
 async def delete_record(
     dataset_id: str,
     record_id: str,
     db: Database = Depends(get_db),
     _: dict = Depends(current_user),
-) -> None:
+) -> Response:
     async with db.transaction() as conn:
         result = await conn.execute(
             "DELETE FROM records WHERE id = $1::uuid AND dataset_id = $2::uuid",
@@ -193,3 +210,4 @@ async def delete_record(
             "UPDATE datasets SET record_count = GREATEST(record_count - 1, 0) WHERE id = $1::uuid",
             dataset_id,
         )
+    return Response(status_code=status.HTTP_204_NO_CONTENT)

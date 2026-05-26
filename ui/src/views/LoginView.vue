@@ -93,6 +93,10 @@ async function azure() {
   width: min(420px, 100%);
   padding: 32px;
 }
+@media (max-width: 480px) {
+  .login-page { padding: 12px; }
+  .login-card { padding: 22px 18px; border-radius: 10px; }
+}
 .brand {
   display: flex;
   align-items: center;

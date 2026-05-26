@@ -1,0 +1,29 @@
+[tool.ruff]
+line-length = 100
+target-version = "py312"
+extend-exclude = ["migrations"]
+
+[tool.ruff.lint]
+select = [
+    "E",    # pycodestyle
+    "F",    # pyflakes
+    "I",    # isort
+    "B",    # bugbear
+    "UP",   # pyupgrade
+    "C4",   # comprehensions
+    "SIM",  # simplify
+    "ASYNC",
+    "S",    # bandit-style security
+]
+ignore = [
+    "E501",   # handled by formatter
+    "S101",   # assert in tests
+    "B008",   # FastAPI's Depends() in defaults
+]
+
+[tool.ruff.lint.per-file-ignores]
+"tests/*" = ["S", "ASYNC"]
+"app/db/migrate.py" = ["S608"]
+
+[tool.ruff.format]
+quote-style = "double"

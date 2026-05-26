@@ -16,7 +16,7 @@ async def current_user(
         raise HTTPException(status.HTTP_401_UNAUTHORIZED, "Missing bearer token")
     token = authorization.split(" ", 1)[1].strip()
     try:
-        payload = decode_token(token)
+        payload = decode_token(token, expected_type="access")
     except ValueError as exc:
         raise HTTPException(status.HTTP_401_UNAUTHORIZED, str(exc)) from exc
     user_id = payload.get("sub")

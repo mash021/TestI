@@ -1,6 +1,13 @@
 import { defineStore } from 'pinia'
 import client from '../api/client'
 
+function persistTokens(data) {
+  localStorage.setItem('token', data.access_token)
+  if (data.refresh_token) {
+    localStorage.setItem('refresh_token', data.refresh_token)
+  }
+}
+
 export const useAuthStore = defineStore('auth', {
   state: () => ({
     token: localStorage.getItem('token') || '',
@@ -13,7 +20,7 @@ export const useAuthStore = defineStore('auth', {
     async loginWithPassword(email, password) {
       const { data } = await client.post('/auth/login', { email, password })
       this.token = data.access_token
-      localStorage.setItem('token', this.token)
+      persistTokens(data)
       await this.fetchMe()
     },
     async fetchMe() {
@@ -30,13 +37,14 @@ export const useAuthStore = defineStore('auth', {
         redirect_uri: redirectUri,
       })
       this.token = data.access_token
-      localStorage.setItem('token', this.token)
+      persistTokens(data)
       await this.fetchMe()
     },
     logout() {
       this.token = ''
       this.user = null
       localStorage.removeItem('token')
+      localStorage.removeItem('refresh_token')
     },
   },
 })

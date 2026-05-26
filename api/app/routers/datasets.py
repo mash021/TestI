@@ -12,7 +12,7 @@ from __future__ import annotations
 import json
 import logging
 
-from fastapi import APIRouter, Depends, HTTPException, status
+from fastapi import APIRouter, Depends, HTTPException, Response, status
 
 from app.core.deps import current_user, get_db
 from app.db.database import Database
@@ -134,15 +134,16 @@ async def get_dataset(
     return DatasetOut(**{**row, "id": str(row["id"])})
 
 
-@router.delete("/{dataset_id}", status_code=status.HTTP_204_NO_CONTENT)
+@router.delete("/{dataset_id}", status_code=status.HTTP_204_NO_CONTENT, response_class=Response)
 async def delete_dataset(
     dataset_id: str,
     db: Database = Depends(get_db),
     _: dict = Depends(current_user),
-) -> None:
+) -> Response:
     result = await db.execute("DELETE FROM datasets WHERE id = $1::uuid", dataset_id)
     if result.endswith(" 0"):
         raise HTTPException(status.HTTP_404_NOT_FOUND, "Dataset not found")
+    return Response(status_code=status.HTTP_204_NO_CONTENT)
 
 
 def _extract_external_id(row: dict) -> str | None:

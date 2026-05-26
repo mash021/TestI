@@ -23,15 +23,25 @@ class Database:
         self._dsn = dsn
         self._pool: asyncpg.Pool | None = None
 
-    async def connect(self) -> None:
+    async def connect(self, *, min_size: int = 2, max_size: int = 20) -> None:
         if self._pool is None:
-            logger.info("Connecting to PostgreSQL pool ...")
+            logger.info("Connecting to PostgreSQL pool (min=%s, max=%s)", min_size, max_size)
             self._pool = await asyncpg.create_pool(
                 dsn=self._dsn,
-                min_size=1,
-                max_size=10,
+                min_size=min_size,
+                max_size=max_size,
                 command_timeout=30,
+                max_inactive_connection_lifetime=300,
+                statement_cache_size=256,
+                max_cached_statement_lifetime=600,
             )
+
+    async def ping(self) -> bool:
+        try:
+            async with self.connection() as conn:
+                return (await conn.fetchval("SELECT 1")) == 1
+        except Exception:
+            return False
 
     async def disconnect(self) -> None:
         if self._pool is not None:

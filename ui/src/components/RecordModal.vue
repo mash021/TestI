@@ -1,5 +1,6 @@
 <script setup>
 import { computed, ref } from 'vue'
+import Icon from './Icon.vue'
 
 const props = defineProps({
   record: { type: Object, default: null },
@@ -46,8 +47,19 @@ async function save() {
 <template>
   <div class="modal-backdrop" @click.self="emit('cancel')">
     <div class="modal">
-      <header>
-        <h3 style="margin:0">{{ isEdit ? 'Edit record' : 'New record' }}</h3>
+      <header style="display:flex; align-items:center; justify-content:space-between">
+        <h3 style="margin:0; display:flex; align-items:center; gap:8px">
+          <Icon :name="isEdit ? 'edit' : 'plus'" :size="16" />
+          {{ isEdit ? 'Edit record' : 'New record' }}
+        </h3>
+        <button
+          class="icon-btn"
+          @click="emit('cancel')"
+          title="Close"
+          aria-label="Close"
+        >
+          <Icon name="x" />
+        </button>
       </header>
       <div class="body">
         <div style="display:flex; flex-direction:column; gap:14px">
@@ -68,9 +80,12 @@ async function save() {
       </div>
       <footer>
         <button @click="emit('cancel')">Cancel</button>
-        <button class="primary" :disabled="saving" @click="save">
+        <button class="primary with-icon" :disabled="saving" @click="save">
           <span v-if="saving" class="spinner"></span>
-          <span v-else>Save</span>
+          <template v-else>
+            <Icon name="check" :size="15" />
+            <span>Save</span>
+          </template>
         </button>
       </footer>
     </div>

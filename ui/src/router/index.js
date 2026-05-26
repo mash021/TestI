@@ -25,6 +25,11 @@ const routes = [
         component: () => import('../views/DatasetDetailView.vue'),
         props: true,
       },
+      {
+        path: 'search',
+        name: 'search',
+        component: () => import('../views/SearchView.vue'),
+      },
     ],
   },
   { path: '/:pathMatch(.*)*', redirect: '/' },

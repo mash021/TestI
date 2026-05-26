@@ -1,4 +1,6 @@
 # Azure CRM — FastAPI + Vue + Raw SQL
+<img width="1456" height="825" alt="image" src="https://github.com/user-attachments/assets/aa883998-5cfb-4ed7-b763-209d979a911f" />
+
 
 A small but production-grade CRM-style application:
 

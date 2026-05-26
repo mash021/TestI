@@ -1,0 +1,7 @@
+[
+  { "id": "L-1001", "name": "Brightline Analytics", "owner": "alex@crm.io", "stage": "qualified",   "value": 18000, "industry": "SaaS" },
+  { "id": "L-1002", "name": "Helio Energy",         "owner": "mina@crm.io", "stage": "contacted",   "value": 42000, "industry": "Energy" },
+  { "id": "L-1003", "name": "Northwind Robotics",   "owner": "alex@crm.io", "stage": "new",         "value": 7500,  "industry": "Robotics" },
+  { "id": "L-1004", "name": "Bluefin Logistics",    "owner": "sara@crm.io", "stage": "proposal",    "value": 36000, "industry": "Logistics" },
+  { "id": "L-1005", "name": "Verdant Labs",         "owner": "mina@crm.io", "stage": "won",         "value": 55000, "industry": "Biotech" }
+]
